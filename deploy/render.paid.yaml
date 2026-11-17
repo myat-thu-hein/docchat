@@ -1,0 +1,66 @@
+# PAID setup (always on, separate Celery worker, Redis). For the free setup use ../render.yaml.
+# To use this one: copy it to the repo root as render.yaml.
+# Render Blueprint: API + Celery worker + Redis (Key Value).
+# Database: Neon or Supabase (Postgres with pgvector). Files: Cloudflare R2 or AWS S3.
+# Frontend: Vercel. See "Deployment" in README.md.
+#
+# Secrets marked `sync: false` are asked for when you create the Blueprint
+# (Render doesn't allow them inside environment groups, so they're listed per service).
+# The API and the worker each load the local AI models (~400 MB RAM with Python):
+# use instances with at least 1 GB of memory.
+
+services:
+  - type: web
+    name: docchat-api
+    runtime: docker
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile
+    plan: standard
+    healthCheckPath: /health
+    preDeployCommand: python -m scripts.bootstrap
+    envVars:
+      - fromGroup: docchat-shared
+      - key: REDIS_URL
+        fromService: { type: keyvalue, name: docchat-redis, property: connectionString }
+      - { key: DATABASE_URL, sync: false } # postgresql+psycopg://USER:PASS@HOST/DB?sslmode=require
+      - { key: ANTHROPIC_API_KEY, sync: false }
+      - { key: S3_ENDPOINT_URL, sync: false } # R2: https://<account-id>.r2.cloudflarestorage.com
+      - { key: S3_ACCESS_KEY_ID, sync: false }
+      - { key: S3_SECRET_ACCESS_KEY, sync: false }
+      - { key: FRONTEND_URL, sync: false } # https://your-app.vercel.app
+      - { key: GOOGLE_REDIRECT_URI, sync: false } # https://your-app.vercel.app/api/auth/google/callback
+      - { key: GOOGLE_CLIENT_ID, sync: false }
+      - { key: GOOGLE_CLIENT_SECRET, sync: false }
+
+  - type: worker
+    name: docchat-worker
+    runtime: docker
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile
+    plan: standard
+    dockerCommand: celery -A app.workers.celery_app worker --loglevel=info --concurrency=2
+    envVars:
+      - fromGroup: docchat-shared
+      - key: REDIS_URL
+        fromService: { type: keyvalue, name: docchat-redis, property: connectionString }
+      - { key: DATABASE_URL, sync: false }
+      - { key: S3_ENDPOINT_URL, sync: false }
+      - { key: S3_ACCESS_KEY_ID, sync: false }
+      - { key: S3_SECRET_ACCESS_KEY, sync: false }
+
+  - type: keyvalue
+    name: docchat-redis
+    plan: starter
+    ipAllowList: [] # only reachable from your Render services
+    maxmemoryPolicy: noeviction # queued jobs must never be evicted
+
+envVarGroups:
+  - name: docchat-shared
+    envVars:
+      - { key: ENVIRONMENT, value: production }
+      - { key: JWT_SECRET, generateValue: true }
+      - { key: COOKIE_SECURE, value: "true" }
+      - { key: COOKIE_SAMESITE, value: lax }
+      - { key: LLM_PROVIDER, value: anthropic }
+      - { key: S3_BUCKET, value: docchat }
+      - { key: S3_REGION, value: auto }

@@ -1,0 +1,12 @@
+# Railway config for the API service (set the service's root directory to /backend).
+# For the worker, create a second service from the same repo and override its start
+# command in the dashboard:  celery -A app.workers.celery_app worker --loglevel=info --concurrency=2
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+preDeployCommand = ["python -m scripts.bootstrap"]
+healthcheckPath = "/health"
+healthcheckTimeout = 120
+restartPolicyType = "ON_FAILURE"

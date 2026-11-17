@@ -1,0 +1,75 @@
+[project]
+name = "docchat-backend"
+version = "0.1.0"
+description = "DocChat API: upload documents, ask questions, get cited answers."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115,<1.0",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.9,<3.0",
+    "pydantic-settings>=2.6",
+    "sqlalchemy[asyncio]>=2.0.36,<2.1",
+    "psycopg[binary]>=3.2",
+    "alembic>=1.14",
+    "pgvector>=0.3.6",
+    "celery[redis]>=5.4",
+    "redis>=5.2",
+    "boto3>=1.44.3",
+    "pyjwt>=2.15.1",
+    "bcrypt>=5.0.0",
+    "email-validator>=2.4.0",
+    "httpx>=0.28.1",
+    "python-multipart>=0.0.34",
+    "pypdf>=7.1.0",
+    "python-docx>=1.2.0",
+    "fastembed>=0.9.1",
+    "anthropic>=2.9.0",
+    "openai>=3.52.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.28",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "celery-types>=0.22",
+    "boto3-stubs[s3]>=1.44.3",
+    "moto[server]>=5.2.5",
+    "reportlab>=5.1.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "N", "SIM", "ASYNC", "RUF"]
+ignore = [
+    "B008",  # FastAPI's Depends() in default args is idiomatic
+    "E501",  # line length is enforced by `ruff format`; long strings are left as-is
+]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+exclude = ["alembic/"]
+
+[[tool.mypy.overrides]]
+module = ["pgvector.*", "reportlab.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ASYNC240"]  # reading small fixture files synchronously is fine in tests

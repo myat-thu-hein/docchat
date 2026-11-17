@@ -1,0 +1,41 @@
+# Render Blueprint: FREE setup. One web service runs the API and processes uploads
+# in a background thread (BACKGROUND_MODE=inline), so no worker or Redis is needed.
+#
+# Database: Neon (free). Files: Backblaze B2 (free 10 GB). AI answers: Groq (free).
+# Frontend: Vercel (free). Step-by-step guide: "Deploy for free" in README.md.
+#
+# Free-plan behaviour: the service sleeps after 15 minutes without traffic and takes
+# about a minute to wake up; the frontend shows a "starting the server" notice meanwhile.
+# For an always-on setup with a separate worker, see deploy/render.paid.yaml.
+
+services:
+  - type: web
+    name: docchat-api
+    runtime: docker
+    plan: free
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      # --- fixed settings ---
+      - { key: ENVIRONMENT, value: production }
+      - { key: BACKGROUND_MODE, value: inline }
+      - { key: RUN_BOOTSTRAP_ON_START, value: "true" }
+      - { key: MODEL_THREADS, value: "1" }
+      - { key: JWT_SECRET, generateValue: true }
+      - { key: COOKIE_SECURE, value: "true" }
+      - { key: COOKIE_SAMESITE, value: lax }
+      - { key: LLM_PROVIDER, value: openai }
+      - { key: OPENAI_BASE_URL, value: "https://api.groq.com/openai/v1" }
+      - { key: OPENAI_MODEL, value: openai/gpt-oss-120b }
+      - { key: LLM_MAX_TOKENS, value: "4096" }
+      # --- you'll be asked for these when you create the Blueprint ---
+      - { key: DATABASE_URL, sync: false } # Neon connection string (postgresql://...)
+      - { key: OPENAI_API_KEY, sync: false } # Groq key (gsk_...)
+      - { key: S3_ENDPOINT_URL, sync: false } # https://s3.<region>.backblazeb2.com
+      - { key: S3_REGION, sync: false } # e.g. us-west-004
+      - { key: S3_BUCKET, sync: false } # your B2 bucket name
+      - { key: S3_ACCESS_KEY_ID, sync: false } # B2 application key ID
+      - { key: S3_SECRET_ACCESS_KEY, sync: false } # B2 application key
+      - { key: FRONTEND_URL, sync: false } # https://<your-app>.vercel.app
