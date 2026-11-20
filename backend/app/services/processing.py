@@ -4,6 +4,7 @@ Runs inside the Celery worker with a synchronous DB session. Safe to run twice f
 the same document: old chunks are replaced, and finished documents are skipped.
 """
 
+import gc
 import logging
 import uuid
 
@@ -17,7 +18,7 @@ from app.services.embeddings import get_embedder
 from app.services.ingestion import ExtractionError, chunk_pages, extract_pages
 
 logger = logging.getLogger(__name__)
-EMBED_BATCH = 64
+EMBED_BATCH = 32  # passages handed to the embedder per call (it sub-batches further)
 
 
 def _set_status(db: Session, document: Document, status: DocumentStatus, **fields: object) -> None:
@@ -69,6 +70,8 @@ def process_document(db: Session, document_id: uuid.UUID) -> None:
         )
         _set_status(db, document, DocumentStatus.READY, chunk_count=len(drafts))
         logger.info("Processed %s: %d pages, %d chunks", document.id, len(pages), len(drafts))
+        del vectors, drafts, pages
+        gc.collect()  # hand the parsing/embedding memory back before the next job
     except Exception as exc:
         db.rollback()
         message = (

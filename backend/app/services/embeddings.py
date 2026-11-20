@@ -34,15 +34,25 @@ class Reranker(Protocol):
 
 
 class LocalEmbedder:
-    def __init__(self, model_name: str, cache_dir: str | None, threads: int | None = None) -> None:
+    def __init__(
+        self,
+        model_name: str,
+        cache_dir: str | None,
+        threads: int | None = None,
+        batch_size: int = 16,
+    ) -> None:
         from fastembed import TextEmbedding
 
         self._model = TextEmbedding(model_name=model_name, cache_dir=cache_dir, threads=threads)
+        self._batch_size = batch_size
         self._lock = threading.Lock()  # ONNX sessions are shared; keep calls serialized
 
     def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
         with self._lock:
-            return [vector.tolist() for vector in self._model.embed(list(texts), batch_size=32)]
+            return [
+                vector.tolist()
+                for vector in self._model.embed(list(texts), batch_size=self._batch_size)
+            ]
 
     def embed_query(self, text: str) -> list[float]:
         with self._lock:
@@ -100,7 +110,7 @@ def get_embedder() -> Embedder:
     s = get_settings()
     if s.embedding_provider == "fake":
         return FakeEmbedder()
-    return LocalEmbedder(s.embedding_model, s.model_cache_dir, s.model_threads)
+    return LocalEmbedder(s.embedding_model, s.model_cache_dir, s.model_threads, s.embed_batch_size)
 
 
 @lru_cache

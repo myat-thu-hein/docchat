@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { uploadDocument, validateFile } from "@/lib/upload";
@@ -14,34 +14,55 @@ export type Upload = { id: string; name: string; progress: number; error?: strin
 export function useUploader(collectionId: string) {
   const queryClient = useQueryClient();
   const [uploads, setUploads] = useState<Upload[]>([]);
+  // Keep each File so a failed upload can be retried without choosing it again.
+  const files = useRef(new Map<string, File>());
 
   const patch = (id: string, change: Partial<Upload>) =>
     setUploads((list) => list.map((u) => (u.id === id ? { ...u, ...change } : u)));
 
+  const send = useCallback(
+    (id: string, file: File) => {
+      uploadDocument(collectionId, file, (progress) => patch(id, { progress }))
+        .then(() => {
+          files.current.delete(id);
+          setUploads((list) => list.filter((u) => u.id !== id));
+          queryClient.invalidateQueries({ queryKey: queryKeys.documents(collectionId) });
+          queryClient.invalidateQueries({ queryKey: queryKeys.collections });
+          queryClient.invalidateQueries({ queryKey: queryKeys.usage });
+        })
+        .catch((error: Error) => patch(id, { error: error.message }));
+    },
+    [collectionId, queryClient],
+  );
+
   const start = useCallback(
-    (files: FileList | File[]) => {
-      for (const file of Array.from(files)) {
+    (picked: FileList | File[]) => {
+      for (const file of Array.from(picked)) {
         const problem = validateFile(file);
         if (problem) {
           toast.error(problem);
           continue;
         }
         const id = crypto.randomUUID();
+        files.current.set(id, file);
         setUploads((list) => [...list, { id, name: file.name, progress: 0 }]);
-        uploadDocument(collectionId, file, (progress) => patch(id, { progress }))
-          .then(() => {
-            setUploads((list) => list.filter((u) => u.id !== id));
-            queryClient.invalidateQueries({ queryKey: queryKeys.documents(collectionId) });
-            queryClient.invalidateQueries({ queryKey: queryKeys.collections });
-            queryClient.invalidateQueries({ queryKey: queryKeys.usage });
-          })
-          .catch((error: Error) => patch(id, { error: error.message }));
+        send(id, file);
       }
     },
-    [collectionId, queryClient],
+    [send],
   );
 
-  const dismiss = (id: string) => setUploads((list) => list.filter((u) => u.id !== id));
+  const retry = (id: string) => {
+    const file = files.current.get(id);
+    if (!file) return;
+    patch(id, { progress: 0, error: undefined });
+    send(id, file);
+  };
 
-  return { uploads, start, dismiss };
+  const dismiss = (id: string) => {
+    files.current.delete(id);
+    setUploads((list) => list.filter((u) => u.id !== id));
+  };
+
+  return { uploads, start, retry, dismiss };
 }

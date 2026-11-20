@@ -44,7 +44,11 @@ export function uploadDocument(
           xhr.status,
           error?.code ?? "upload_failed",
           error?.message ??
-            (xhr.status === 413 ? "File is too large." : `Upload failed (${xhr.status})`),
+            (xhr.status === 413
+              ? "File is too large."
+              : [502, 503, 504].includes(xhr.status)
+                ? "The server stopped responding during the upload. Wait a moment, then retry."
+                : `Upload failed (${xhr.status})`),
         ),
       );
     };

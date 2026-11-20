@@ -1,6 +1,6 @@
 "use client";
 
-import { UploadCloud, X } from "lucide-react";
+import { RotateCw, UploadCloud, X } from "lucide-react";
 import { useRef } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -55,9 +55,11 @@ export function UploadDropzone({
 
 export function UploadQueue({
   uploads,
+  onRetry,
   onDismiss,
 }: {
   uploads: Upload[];
+  onRetry: (id: string) => void;
   onDismiss: (id: string) => void;
 }) {
   if (uploads.length === 0) return null;
@@ -88,14 +90,19 @@ export function UploadQueue({
             )}
           </div>
           {u.error && (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Dismiss"
-              onClick={() => onDismiss(u.id)}
-            >
-              <X />
-            </Button>
+            <>
+              <Button size="sm" variant="outline" onClick={() => onRetry(u.id)}>
+                <RotateCw /> Retry
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Dismiss"
+                onClick={() => onDismiss(u.id)}
+              >
+                <X />
+              </Button>
+            </>
           )}
         </li>
       ))}

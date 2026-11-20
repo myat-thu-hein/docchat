@@ -102,6 +102,9 @@ class Settings(BaseSettings):
     model_cache_dir: str | None = None
     # CPU threads per model; 1 keeps memory and CPU low on small (free) instances.
     model_threads: int | None = None
+    # Passages embedded at once. Memory grows fast with this (each passage is up to 512
+    # tokens): 16 is fine with 1 GB+, use 4 on 512 MB instances (Render free).
+    embed_batch_size: int = 16
     # Turn off the re-ranker to save ~100 MB of RAM (results are then ordered by fusion only).
     reranker_enabled: bool = True
     # bge-small reads at most 512 tokens per chunk, so chunks stay safely under that.

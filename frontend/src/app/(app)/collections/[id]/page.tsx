@@ -31,7 +31,7 @@ export default function CollectionPage({ params }: { params: Promise<{ id: strin
   const { data: documents } = useDocuments(id);
   const update = useUpdateCollection(id);
   const remove = useDeleteCollection();
-  const { uploads, start, dismiss } = useUploader(id);
+  const { uploads, start, retry, dismiss } = useUploader(id);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -109,7 +109,7 @@ export default function CollectionPage({ params }: { params: Promise<{ id: strin
             Documents
           </h2>
           <UploadDropzone onFiles={start} large={!hasDocuments} />
-          <UploadQueue uploads={uploads} onDismiss={dismiss} />
+          <UploadQueue uploads={uploads} onRetry={retry} onDismiss={dismiss} />
           <DocumentList collectionId={id} />
         </section>
 

@@ -23,6 +23,11 @@ services:
       - { key: BACKGROUND_MODE, value: inline }
       - { key: RUN_BOOTSTRAP_ON_START, value: "true" }
       - { key: MODEL_THREADS, value: "1" }
+      # Free instances have 512 MB of RAM: embed few passages at a time, skip the
+      # re-ranker model, and stop glibc from keeping freed memory per thread.
+      - { key: EMBED_BATCH_SIZE, value: "4" }
+      - { key: RERANKER_ENABLED, value: "false" }
+      - { key: MALLOC_ARENA_MAX, value: "2" }
       - { key: JWT_SECRET, generateValue: true }
       - { key: COOKIE_SECURE, value: "true" }
       - { key: COOKIE_SAMESITE, value: lax }
