@@ -5,7 +5,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col bg-surface">
-      <ServerWakeupNotice />
+      <ServerWakeupNotice wake />
       <header className="flex items-center justify-between px-4 py-3 sm:px-6">
         <Logo />
         <ThemeToggle />

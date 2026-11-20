@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { Logo } from "@/components/logo";
+import { ServerWakeupNotice } from "@/components/server-wakeup-notice";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useMe } from "@/hooks/use-auth";
@@ -31,6 +32,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             Demo account: private to you and deleted after 24 hours.
           </p>
         )}
+        <ServerWakeupNotice />
         <header className="flex h-14 shrink-0 items-center gap-2 border-b px-3 lg:hidden">
           <Button
             variant="ghost"

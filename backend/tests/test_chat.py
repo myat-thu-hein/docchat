@@ -67,19 +67,73 @@ async def test_answer_streams_with_citations_to_the_right_page(
     assert done["conversation"]["title"] == "How much is the home office stipend?"
 
 
-async def test_unrelated_question_says_not_found_without_guessing(
-    user_client: AsyncClient, library: dict[str, Any]
+async def test_unclear_matches_are_sent_flagged_as_uncertain(
+    user_client: AsyncClient, library: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Nothing scores as clearly relevant: instead of refusing outright, the model gets the
+    best few passages with a note telling it to say "couldn't find" if they don't answer."""
+    seen: list[str] = []
+
+    class Spy:
+        async def stream(self, system: str, messages: list[dict[str, str]]):  # type: ignore[no-untyped-def]
+            seen.append(messages[-1]["content"])
+            yield NOT_FOUND_MESSAGE
+
+    monkeypatch.setattr("app.services.chat_service.get_llm", lambda: Spy())
+
     events = await ask(
         user_client,
         library["conversation"]["id"],
         "Explain quantum chromodynamics gluon confinement",
     )
 
+    assert 1 <= len(events[0][1]["citations"]) <= 4
+    assert "wasn't sure these passages match" in seen[0]
+    assert events[-1][1]["message"]["content"] == NOT_FOUND_MESSAGE
+    assert events[-1][1]["message"]["citations"] == []
+
+
+async def test_empty_collection_answers_not_found_without_calling_the_model(
+    user_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    collection = await create_collection(user_client)
+    conversation = (
+        await user_client.post("/conversations", json={"collection_id": collection["id"]})
+    ).json()
+
+    class MustNotBeCalled:
+        async def stream(self, system: str, messages: list[dict[str, str]]):  # type: ignore[no-untyped-def]
+            raise AssertionError("the model must not be called")
+            yield ""  # pragma: no cover
+
+    monkeypatch.setattr("app.services.chat_service.get_llm", lambda: MustNotBeCalled())
+    events = await ask(user_client, conversation["id"], "Anything?")
+
     assert events[0] == ("sources", {"citations": []})
-    done = events[-1][1]["message"]
-    assert done["content"] == NOT_FOUND_MESSAGE
-    assert done["citations"] == []
+    assert events[-1][1]["message"]["content"] == NOT_FOUND_MESSAGE
+
+
+def test_follow_up_questions_are_searched_with_the_previous_question() -> None:
+    from app.services.retrieval import search_text
+
+    previous = "How many vacation days do employees get?"
+    assert search_text("And how many can be carried over?", previous).startswith(previous)
+    assert search_text("Explain it in more detail", previous).startswith(previous)
+    standalone = "What are the security rules for public Wi-Fi on company laptops?"
+    assert search_text(standalone, previous) == standalone
+    assert search_text("Short one?", None) == "Short one?"
+
+
+async def test_follow_up_finds_the_right_passage(
+    user_client: AsyncClient, library: dict[str, Any]
+) -> None:
+    conversation_id = library["conversation"]["id"]
+    await ask(user_client, conversation_id, "How many vacation days do employees get?")
+
+    events = await ask(user_client, conversation_id, "And what about carried over ones?")
+
+    top = events[0][1]["citations"][0]
+    assert "carried over" in top["content"]
 
 
 async def test_conversation_scoped_to_selected_documents(
@@ -239,7 +293,15 @@ def test_reciprocal_rank_fusion_rewards_agreement() -> None:
 
 @pytest.mark.parametrize(
     "question",
-    ["take out notes", "Summarize the key points of these documents.", "What is this PDF about?"],
+    [
+        "take out notes",
+        "Summarize the key points of these documents.",
+        "What is this PDF about?",
+        "Explain this homework",
+        "solve all the questions",
+        "walk me through this assignment",
+        "What is it about?",
+    ],
 )
 def test_broad_requests_are_detected(question: str) -> None:
     from app.services.retrieval import is_broad_request

@@ -41,7 +41,7 @@ const DETAILS = [
 export default function LandingPage() {
   return (
     <div className="flex min-h-dvh flex-col">
-      <ServerWakeupNotice />
+      <ServerWakeupNotice wake />
       <header className="mx-auto flex h-16 w-full max-w-6xl items-center gap-2 px-4 sm:px-6">
         <Logo />
         <div className="ml-auto flex items-center gap-1 sm:gap-2">

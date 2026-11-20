@@ -64,9 +64,54 @@ describe("apiFetch", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("reports network failures with a friendly message", async () => {
+  it("reports network failures with a friendly message (after waiting for a wake-up)", async () => {
+    const { WAKE_RETRY } = await import("./api");
+    const saved = { ...WAKE_RETRY };
+    Object.assign(WAKE_RETRY, { delayMs: 1, maxWaitMs: 5 });
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
 
     await expect(apiFetch("/x")).rejects.toMatchObject({ code: "network_error" });
+    Object.assign(WAKE_RETRY, saved);
+  });
+});
+
+describe("waiting for a sleeping server", () => {
+  it("retries 502s until the server answers", async () => {
+    const { WAKE_RETRY } = await import("./api");
+    const saved = { ...WAKE_RETRY };
+    WAKE_RETRY.delayMs = 1;
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("Bad gateway", { status: 502 }))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(jsonResponse(["ok"]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(apiFetch("/collections")).resolves.toEqual(["ok"]);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    Object.assign(WAKE_RETRY, saved);
+  });
+
+  it("gives up with a clear message after the wait limit", async () => {
+    const { WAKE_RETRY } = await import("./api");
+    const saved = { ...WAKE_RETRY };
+    Object.assign(WAKE_RETRY, { delayMs: 1, maxWaitMs: 5 });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("Bad gateway", { status: 502 })));
+
+    await expect(apiFetch("/collections")).rejects.toMatchObject({
+      status: 502,
+      message: expect.stringContaining("may still be starting up"),
+    });
+    Object.assign(WAKE_RETRY, saved);
+  });
+
+  it("never re-sends a question automatically", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("Bad gateway", { status: 502 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(apiFetch("/conversations/c1/ask", { method: "POST" })).rejects.toMatchObject({
+      status: 502,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

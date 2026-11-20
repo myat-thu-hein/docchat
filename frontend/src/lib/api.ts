@@ -8,6 +8,8 @@
  *   code can show `error.message` in a toast and branch on `error.code`.
  */
 
+import { setServerWaking } from "@/lib/server-status";
+
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 
 export class ApiError extends Error {
@@ -43,12 +45,55 @@ function refreshSession(): Promise<boolean> {
 
 export async function toApiError(response: Response): Promise<ApiError> {
   const body = (await response.json().catch(() => null)) as ErrorBody | null;
+  const fallback = WAKING_STATUSES.has(response.status)
+    ? "The server isn't responding. It may still be starting up; try again in a minute."
+    : `Request failed (${response.status})`;
   return new ApiError(
     response.status,
     body?.error?.code ?? "http_error",
-    body?.error?.message ?? `Request failed (${response.status})`,
+    body?.error?.message ?? fallback,
     body?.error?.details,
   );
+}
+
+/** How long to keep retrying while a sleeping server (free hosting) wakes up. */
+export const WAKE_RETRY = { delayMs: 3000, maxWaitMs: 90_000 };
+// Responses a proxy gives while the backend is starting or briefly unavailable.
+const WAKING_STATUSES = new Set([502, 503, 504]);
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * fetch(), but if the backend is asleep (proxy 502/503/504 or no connection), wait and
+ * retry for up to ~90 s while the "starting the server" notice is shown. Asking a
+ * question is never retried automatically: it isn't safe to send twice.
+ */
+async function fetchWhileWaking(
+  url: string,
+  init: RequestInit,
+  retryable: boolean,
+): Promise<Response> {
+  const started = Date.now();
+  try {
+    while (true) {
+      let response: Response | null = null;
+      try {
+        response = await fetch(url, init);
+      } catch (error) {
+        if (init.signal?.aborted) throw error;
+      }
+      const waking = response === null || WAKING_STATUSES.has(response.status);
+      if (!waking) return response!;
+      if (!retryable || Date.now() - started >= WAKE_RETRY.maxWaitMs) {
+        if (response) return response;
+        throw new ApiError(0, "network_error", "Can't reach the server. Check your connection.");
+      }
+      setServerWaking(true);
+      await sleep(WAKE_RETRY.delayMs);
+    }
+  } finally {
+    setServerWaking(false);
+  }
 }
 
 /** Low-level request: returns the raw Response (used for streaming), throws ApiError. */
@@ -57,9 +102,9 @@ export async function apiRequest(
   init: RequestInit = {},
   retry = true,
 ): Promise<Response> {
-  let response: Response;
-  try {
-    response = await fetch(`${API_URL}${path}`, {
+  const response = await fetchWhileWaking(
+    `${API_URL}${path}`,
+    {
       ...init,
       credentials: "include",
       headers: {
@@ -70,10 +115,9 @@ export async function apiRequest(
           : {}),
         ...init.headers,
       },
-    });
-  } catch {
-    throw new ApiError(0, "network_error", "Can't reach the server. Check your connection.");
-  }
+    },
+    !path.endsWith("/ask"),
+  );
 
   if (response.status === 401 && retry && !path.startsWith("/auth/")) {
     if (await refreshSession()) return apiRequest(path, init, false);

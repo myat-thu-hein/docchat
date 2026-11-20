@@ -1,29 +1,44 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 import { API_URL } from "@/lib/api";
+import { isServerWaking, setServerWaking, subscribeServerStatus } from "@/lib/server-status";
+
+/** True while the API client is waiting for a sleeping server. */
+export function useServerWaking(): boolean {
+  return useSyncExternalStore(subscribeServerStatus, isServerWaking, () => false);
+}
 
 /**
- * Free hosting puts the API to sleep when nobody uses it; the first request then
- * takes up to a minute. Ping it as soon as a public page opens (so it's awake by the
- * time someone clicks), and report "waking" if the ping is slow.
+ * Free hosting puts the API to sleep when nobody uses it; waking it takes up to a
+ * minute. Public pages call this to start waking it right away, so it's ready by the
+ * time someone clicks. Polls /health until it answers (or ~2 minutes pass).
  */
-export function useServerWakeup(slowAfterMs = 2500): "checking" | "waking" | "awake" | "down" {
-  const [state, setState] = useState<"checking" | "waking" | "awake" | "down">("checking");
-
+export function useWakeServer(): void {
   useEffect(() => {
-    let done = false;
-    const slow = setTimeout(() => !done && setState("waking"), slowAfterMs);
-    fetch(`${API_URL}/health`, { cache: "no-store" })
-      .then((r) => setState(r.ok ? "awake" : "down"))
-      .catch(() => setState("down"))
-      .finally(() => {
-        done = true;
-        clearTimeout(slow);
-      });
-    return () => clearTimeout(slow);
-  }, [slowAfterMs]);
+    let cancelled = false;
+    const slow = setTimeout(() => !cancelled && setServerWaking(true), 2500);
 
-  return state;
+    (async () => {
+      const started = Date.now();
+      while (!cancelled && Date.now() - started < 120_000) {
+        try {
+          const response = await fetch(`${API_URL}/health`, { cache: "no-store" });
+          if (response.ok) break;
+        } catch {
+          /* still asleep */
+        }
+        setServerWaking(true);
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+      }
+      clearTimeout(slow);
+      if (!cancelled) setServerWaking(false);
+    })();
+
+    return () => {
+      cancelled = true;
+      clearTimeout(slow);
+    };
+  }, []);
 }
