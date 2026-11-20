@@ -1,7 +1,6 @@
 "use client";
 
-import { FolderX, MoreHorizontal, Pencil, Trash2, UploadCloud } from "lucide-react";
-import Link from "next/link";
+import { MoreHorizontal, Pencil, Trash2, UploadCloud } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { use, useState } from "react";
 import { toast } from "sonner";
@@ -12,7 +11,7 @@ import { CollectionFormDialog } from "@/components/collections/collection-form-d
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DocumentList } from "@/components/documents/document-list";
 import { UploadDropzone, UploadQueue } from "@/components/documents/upload-dropzone";
-import { EmptyState } from "@/components/empty-state";
+import { LoadError } from "@/components/load-error";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -28,7 +27,7 @@ import { useUploader } from "@/hooks/use-uploader";
 export default function CollectionPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
-  const { data: collection, isPending, error } = useCollection(id);
+  const { data: collection, isPending, error, refetch } = useCollection(id);
   const { data: documents } = useDocuments(id);
   const update = useUpdateCollection(id);
   const remove = useDeleteCollection();
@@ -43,16 +42,7 @@ export default function CollectionPage({ params }: { params: Promise<{ id: strin
   if (error) {
     return (
       <div className="mx-auto w-full max-w-3xl p-6">
-        <EmptyState
-          icon={FolderX}
-          title="This collection doesn't exist"
-          description="It may have been deleted. Pick another one from the list."
-          action={
-            <Button asChild variant="outline">
-              <Link href="/dashboard">See all collections</Link>
-            </Button>
-          }
-        />
+        <LoadError error={error} what="collection" onRetry={() => refetch()} />
       </div>
     );
   }

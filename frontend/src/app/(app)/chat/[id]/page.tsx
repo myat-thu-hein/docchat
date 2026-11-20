@@ -1,13 +1,13 @@
 "use client";
 
-import { Files, MessageSquareX } from "lucide-react";
+import { Files } from "lucide-react";
 import Link from "next/link";
 import { Suspense, use, useState } from "react";
 import { toast } from "sonner";
 
 import { ChatPanel } from "@/components/chat/chat-panel";
 import { ScopeDialog } from "@/components/chat/scope-dialog";
-import { EmptyState } from "@/components/empty-state";
+import { LoadError } from "@/components/load-error";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DocumentViewer, type ViewerTarget } from "@/components/viewer/document-viewer";
@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 
 export default function ChatPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const { data: conversation, error } = useConversation(id);
+  const { data: conversation, error, refetch } = useConversation(id);
   const collectionId = conversation?.collection_id ?? "";
   const { data: collection } = useCollection(collectionId);
   const { data: documents } = useDocuments(collectionId);
@@ -46,16 +46,7 @@ export default function ChatPage({ params }: { params: Promise<{ id: string }> }
   if (error) {
     return (
       <div className="mx-auto w-full max-w-3xl p-6">
-        <EmptyState
-          icon={MessageSquareX}
-          title="This chat doesn't exist"
-          description="It may have been deleted. Start a new one from a collection."
-          action={
-            <Button asChild variant="outline">
-              <Link href="/dashboard">See all collections</Link>
-            </Button>
-          }
-        />
+        <LoadError error={error} what="chat" onRetry={() => refetch()} />
       </div>
     );
   }
