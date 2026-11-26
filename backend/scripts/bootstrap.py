@@ -20,6 +20,7 @@ from app.db.session import get_sync_engine
 
 logger = logging.getLogger("bootstrap")
 BACKEND_DIR = Path(__file__).resolve().parent.parent
+DOCCHAT_TABLES = {"users", "collections", "documents", "chunks"}
 
 
 def retry(step: str, fn: Callable[[], None], attempts: int = 30, delay: float = 2.0) -> None:
@@ -50,15 +51,20 @@ def _repair_version_table() -> None:
     with 'relation "users" already exists' and stop the server from starting)."""
     with get_sync_engine().connect() as connection:
         tables = set(inspect(connection).get_table_names())
-        if "users" not in tables:
-            return  # a fresh database: let the migrations create everything
+        if not tables >= DOCCHAT_TABLES:
+            return  # not (all) DocChat's tables: let the migrations decide
+        user_columns = {c["name"] for c in inspect(connection).get_columns("users")}
+        if "hashed_password" not in user_columns:
+            raise RuntimeError(
+                "The database has a 'users' table that isn't DocChat's (another app uses "
+                "this database). Give DocChat its own database in DATABASE_URL."
+            )
         if (
             "alembic_version" in tables
             and connection.execute(text("SELECT count(*) FROM alembic_version")).scalar()
         ):
             return  # bookkeeping is fine
-        columns = {c["name"] for c in inspect(connection).get_columns("users")}
-    applied = "0002" if "token_version" in columns else "0001"
+    applied = "0002" if "token_version" in user_columns else "0001"
     logger.warning("Alembic version table missing: marking migrations up to %s as done", applied)
     command.stamp(_alembic_config(), applied, purge=True)
 
