@@ -172,7 +172,7 @@ async def test_inline_mode_processes_without_a_worker(
     assert health["redis"] == "skipped" and health["status"] == "ok"
 
 
-async def test_inline_mode_resumes_interrupted_jobs(
+async def test_inline_mode_resumes_queued_jobs_and_fails_interrupted_ones(
     user_client: AsyncClient, settings: Settings
 ) -> None:
     import asyncio
@@ -182,17 +182,21 @@ async def test_inline_mode_resumes_interrupted_jobs(
     from app.workers.background import resume_unfinished_jobs
 
     collection = await create_collection(user_client)
-    document = await upload(
-        user_client, collection["id"], name="cut.txt", data=b"Interrupted by a restart."
-    )
-    with sync_session() as db:  # simulate a restart halfway through processing
-        db.get(Document, document["id"]).status = DocumentStatus.PARSING  # type: ignore[union-attr]
+    queued = await upload(user_client, collection["id"], name="q.txt", data=b"Waiting in line.")
+    cut = await upload(user_client, collection["id"], name="cut.txt", data=b"Cut off mid-way.")
+    with sync_session() as db:  # simulate a restart: one waiting, one halfway through
+        db.get(Document, queued["id"]).status = DocumentStatus.QUEUED  # type: ignore[union-attr]
+        db.get(Document, cut["id"]).status = DocumentStatus.EMBEDDING  # type: ignore[union-attr]
         db.commit()
 
     settings.background_mode = "inline"
     assert resume_unfinished_jobs() >= 1
     for _ in range(50):
-        if (await user_client.get(f"/documents/{document['id']}")).json()["status"] == "ready":
+        if (await user_client.get(f"/documents/{queued['id']}")).json()["status"] == "ready":
             break
         await asyncio.sleep(0.1)
-    assert (await user_client.get(f"/documents/{document['id']}")).json()["status"] == "ready"
+    assert (await user_client.get(f"/documents/{queued['id']}")).json()["status"] == "ready"
+
+    failed = (await user_client.get(f"/documents/{cut['id']}")).json()
+    assert failed["status"] == "failed"
+    assert "Retry" in failed["error_message"]

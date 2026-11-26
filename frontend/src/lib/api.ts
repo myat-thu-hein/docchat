@@ -43,29 +43,45 @@ function refreshSession(): Promise<boolean> {
   return refreshing;
 }
 
+const NOT_RESPONDING =
+  "The server isn't responding. It may still be starting up; try again in a minute.";
+
 export async function toApiError(response: Response): Promise<ApiError> {
+  // An error made by the hosting proxy (not by our backend) uses the same JSON shape
+  // but a generic text like "An error occurred with this application." Don't show that.
+  if (isProxyError(response)) {
+    return new ApiError(response.status, "server_unavailable", NOT_RESPONDING);
+  }
   const body = (await response.json().catch(() => null)) as ErrorBody | null;
-  const fallback = WAKING_STATUSES.has(response.status)
-    ? "The server isn't responding. It may still be starting up; try again in a minute."
-    : `Request failed (${response.status})`;
   return new ApiError(
     response.status,
     body?.error?.code ?? "http_error",
-    body?.error?.message ?? fallback,
+    body?.error?.message ?? `Request failed (${response.status})`,
     body?.error?.details,
   );
 }
 
 /** How long to keep retrying while a sleeping server (free hosting) wakes up. */
-export const WAKE_RETRY = { delayMs: 3000, maxWaitMs: 90_000 };
+export const WAKE_RETRY = { delayMs: 3000, maxWaitMs: 150_000 };
 // Responses a proxy gives while the backend is starting or briefly unavailable.
 const WAKING_STATUSES = new Set([502, 503, 504]);
+
+/**
+ * True when the response came from the hosting proxy rather than our backend: a
+ * gateway status, or Vercel's own error (marked with an `x-vercel-error` header, e.g.
+ * when the backend took too long to answer while waking up).
+ */
+export function isProxyError(response: Response): boolean {
+  return (
+    WAKING_STATUSES.has(response.status) || (!response.ok && response.headers.has("x-vercel-error"))
+  );
+}
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * fetch(), but if the backend is asleep (proxy 502/503/504 or no connection), wait and
- * retry for up to ~90 s while the "starting the server" notice is shown. Asking a
+ * retry for up to ~2.5 minutes while the "starting the server" notice is shown. Asking a
  * question is never retried automatically: it isn't safe to send twice.
  */
 async function fetchWhileWaking(
@@ -82,7 +98,7 @@ async function fetchWhileWaking(
       } catch (error) {
         if (init.signal?.aborted) throw error;
       }
-      const waking = response === null || WAKING_STATUSES.has(response.status);
+      const waking = response === null || isProxyError(response);
       if (!waking) return response!;
       if (!retryable || Date.now() - started >= WAKE_RETRY.maxWaitMs) {
         if (response) return response;

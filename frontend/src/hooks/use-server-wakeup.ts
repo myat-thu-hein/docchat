@@ -13,7 +13,7 @@ export function useServerWaking(): boolean {
 /**
  * Free hosting puts the API to sleep when nobody uses it; waking it takes up to a
  * minute. Public pages call this to start waking it right away, so it's ready by the
- * time someone clicks. Polls /health until it answers (or ~2 minutes pass).
+ * time someone clicks. Polls /health until it answers (or ~3 minutes pass).
  */
 export function useWakeServer(): void {
   useEffect(() => {
@@ -22,7 +22,7 @@ export function useWakeServer(): void {
 
     (async () => {
       const started = Date.now();
-      while (!cancelled && Date.now() - started < 120_000) {
+      while (!cancelled && Date.now() - started < 180_000) {
         try {
           const response = await fetch(`${API_URL}/health`, { cache: "no-store" });
           if (response.ok) break;

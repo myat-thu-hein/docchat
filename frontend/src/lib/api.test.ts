@@ -114,4 +114,26 @@ describe("waiting for a sleeping server", () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it("hides the hosting proxy's own error text and retries it", async () => {
+    const { WAKE_RETRY } = await import("./api");
+    const saved = { ...WAKE_RETRY };
+    Object.assign(WAKE_RETRY, { delayMs: 1, maxWaitMs: 5 });
+    const vercelError = () =>
+      new Response(
+        JSON.stringify({
+          error: { code: "500", message: "An error occurred with this application." },
+        }),
+        { status: 500, headers: { "x-vercel-error": "ROUTER_EXTERNAL_TARGET_ERROR" } },
+      );
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(vercelError()));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(apiFetch("/auth/demo", { method: "POST" })).rejects.toMatchObject({
+      code: "server_unavailable",
+      message: expect.stringContaining("may still be starting up"),
+    });
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
+    Object.assign(WAKE_RETRY, saved);
+  });
 });
