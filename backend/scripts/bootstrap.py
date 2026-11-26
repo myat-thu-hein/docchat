@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from alembic.config import Config
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
 from alembic import command
 from app.core.config import get_settings
@@ -40,13 +40,37 @@ def _ping_database() -> None:
         connection.execute(text("SELECT 1"))
 
 
+def _alembic_config() -> Config:
+    return Config(str(BACKEND_DIR / "alembic.ini"))
+
+
+def _repair_version_table() -> None:
+    """If the tables exist but Alembic's bookkeeping table is missing or empty, record
+    which migrations are already applied instead of re-running them (which would fail
+    with 'relation "users" already exists' and stop the server from starting)."""
+    with get_sync_engine().connect() as connection:
+        tables = set(inspect(connection).get_table_names())
+        if "users" not in tables:
+            return  # a fresh database: let the migrations create everything
+        if (
+            "alembic_version" in tables
+            and connection.execute(text("SELECT count(*) FROM alembic_version")).scalar()
+        ):
+            return  # bookkeeping is fine
+        columns = {c["name"] for c in inspect(connection).get_columns("users")}
+    applied = "0002" if "token_version" in columns else "0001"
+    logger.warning("Alembic version table missing: marking migrations up to %s as done", applied)
+    command.stamp(_alembic_config(), applied, purge=True)
+
+
 def _migrate() -> None:
-    command.upgrade(Config(str(BACKEND_DIR / "alembic.ini")), "head")
+    command.upgrade(_alembic_config(), "head")
 
 
 def main() -> None:
     configure_logging(get_settings().log_level)
     retry("database", _ping_database)
+    retry("migration bookkeeping", _repair_version_table, attempts=1)
     retry("migrations", _migrate, attempts=1)
     retry("storage bucket", ensure_bucket)
     if get_settings().seed_demo_on_bootstrap:
