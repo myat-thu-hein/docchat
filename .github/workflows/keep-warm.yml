@@ -3,7 +3,7 @@
 # service running all month.
 #
 # To enable: GitHub repo → Settings → Secrets and variables → Actions → Variables →
-# New repository variable  API_HEALTH_URL = https://<your-api>.onrender.com/health
+# New repository variable  API_HEALTH_URL = https://<your-api>.onrender.com/health/live
 # (Without that variable this workflow does nothing.)
 name: Keep API warm
 

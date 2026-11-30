@@ -148,3 +148,11 @@ async def upload(
     )
     assert response.status_code == 202, response.text
     return response.json()  # type: ignore[no-any-return]
+
+
+@pytest.fixture(autouse=True)
+def _fresh_health_cache() -> None:
+    """/health reuses its storage result for a while; every test starts fresh."""
+    from app.api.routers import health
+
+    health._storage_cache.clear()

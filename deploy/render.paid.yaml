@@ -16,7 +16,7 @@ services:
     dockerContext: ./backend
     dockerfilePath: ./backend/Dockerfile
     plan: standard
-    healthCheckPath: /health
+    healthCheckPath: /health/live
     preDeployCommand: python -m scripts.bootstrap
     envVars:
       - fromGroup: docchat-shared

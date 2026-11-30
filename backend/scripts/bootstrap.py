@@ -30,10 +30,28 @@ def retry(step: str, fn: Callable[[], None], attempts: int = 30, delay: float = 
             logger.info("%s: ok", step)
             return
         except Exception as exc:
-            if attempt == attempts:
+            if attempt == attempts or _is_refused(exc):
                 raise
             logger.warning("%s: not ready (%s), retry %d/%d", step, exc, attempt, attempts)
             time.sleep(delay)
+
+
+def _is_refused(exc: Exception) -> bool:
+    """Storage said 'not allowed' (wrong key, or the provider's daily cap is used up).
+    Retrying can't fix that and each retry is another billed request, so stop at once."""
+    from botocore.exceptions import ClientError
+
+    if not isinstance(exc, ClientError):
+        return False
+    status_code = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+    if status_code in (401, 403):
+        logger.error(
+            "Storage refused access (%s). Check the S3_* keys and bucket name, and on "
+            "Backblaze B2 check 'Caps & Alerts' for an exceeded daily transaction cap.",
+            status_code,
+        )
+        return True
+    return False
 
 
 def _ping_database() -> None:

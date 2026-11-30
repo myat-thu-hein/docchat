@@ -24,3 +24,23 @@ def test_missing_version_table_is_restored_instead_of_recreating_tables() -> Non
 def test_healthy_database_is_left_alone() -> None:
     _repair_version_table()
     assert _version() == "0002"
+
+
+def test_storage_refusal_is_not_retried() -> None:
+    import pytest
+    from botocore.exceptions import ClientError
+
+    from scripts.bootstrap import retry
+
+    calls: list[int] = []
+
+    def refused() -> None:
+        calls.append(1)
+        raise ClientError(
+            {"Error": {"Code": "403"}, "ResponseMetadata": {"HTTPStatusCode": 403}},
+            "HeadBucket",
+        )
+
+    with pytest.raises(ClientError):
+        retry("storage bucket", refused, attempts=30, delay=0)
+    assert len(calls) == 1
